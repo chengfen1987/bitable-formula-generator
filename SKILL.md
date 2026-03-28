@@ -31,14 +31,32 @@ description: 飞书多维表格字段公式生成器。通过导出Excel分析�
 node scripts/feishu-bitable-api.js list-tables <app_token>
 ```
 
-**列出指定表的所有字段**：
+**列出指定表的所有字段**（公式字段会显示当前公式预览，`⚠️ 0` 表示公式未设置）：
 ```bash
 node scripts/feishu-bitable-api.js list-fields <app_token> <table_name>
+```
+
+**查看指定字段的完整 property**（公式字段显示完整公式，单选字段显示所有选项）：
+```bash
+node scripts/feishu-bitable-api.js get-field <app_token> <table_name> <field_name>
 ```
 
 > `app_token` 可从多维表格 URL 中获取，格式如 `https://xxx.feishu.cn/base/<app_token>`。
 
 从 Excel 读取字段信息时，提取第 1 行（表头）作为字段名列表。
+
+---
+
+### 第 1b 步：确认依赖字段的公式正确性（重要！）
+
+**如果目标公式依赖其他公式字段（中间字段），必须先确认中间字段的公式是否正确，再继续。**
+
+```bash
+# 查看中间字段的当前公式
+node scripts/feishu-bitable-api.js get-field <app_token> <table_name> <中间字段名>
+```
+
+⚠️ 常见陷阱：中间字段可能是硬编码的 `0` 或空公式，会导致最终结果全为 0。
 
 ---
 
@@ -106,6 +124,8 @@ node scripts/feishu-bitable-api.js set-formula MIASw72fgiRMCxkyqhtcuSwVnPf 客�
 # 写入公式，保留两位小数
 node scripts/feishu-bitable-api.js set-formula MIASw72fgiRMCxkyqhtcuSwVnPf 客户档案表 "毛利率" "(销售额-成本)/销售额" "0.00"
 ```
+
+> ⚠️ **公式含 `<`、`>`、`|`、`&` 等特殊字符时，不能通过命令行传入**，PowerShell 会截断参数导致 `FormulaFieldPropertyError`。请改用方法 C（脚本文件 PUT 写入）。
 
 > 脚本会自动：通过环境变量获取 access_token → 通过表名查找 table_id → 检查字段是否存在 → 创建或更新字段。
 
@@ -241,6 +261,23 @@ IFERROR(总收入/总面积, 0)
 
 ---
 
+### 示例 7：检查中间字段公式是否正确
+**场景：** 目标公式依赖 `学习投入分数` 字段，先确认它的公式
+
+```bash
+node scripts/feishu-bitable-api.js get-field MIASw72fgiRMCxkyqhtcuSwVnPf 客户档案表 学习投入分数
+```
+
+**输出示例（有问题）：**
+```
+字段 ID   : fldZTgCSLa
+类型      : 20（Formula）
+公式      : ⚠️  "0"（未设置有效公式！）
+```
+> 发现公式为 `0`，需先修复该字段，再使用它参与计算。
+
+---
+
 ## 注意事项
 
 - ⚠️ **中文括号不需要转义**：`（` 和 `）` 可以直接写在正则中，无需转义。
@@ -250,3 +287,5 @@ IFERROR(总收入/总面积, 0)
 - ⚠️ **关联字段**：引用"关联字段"中的子字段，用 `关联字段名.子字段名` 格式。
 - ⚠️ **多选字段**：多选字段返回的是数组，搭配 `ARRAYJOIN`、`CONTAIN` 等函数使用。
 - ⚠️ **API 写入时 PowerShell 中文问题**：在 Windows PowerShell 中执行包含中文的 API 调用可能出错，建议使用脚本文件（`.js`）而非直接命令行执行。
+- ⚠️ **公式含特殊字符时禁止命令行传参**：公式中含 `<`、`>`、`|`、`&` 等字符时，PowerShell 会将其解析为重定向/管道符导致参数被截断，**必须**将公式写入 `.js` 脚本文件后执行，不能直接通过 `set-formula` 命令行传入。
+- ⚠️ **单选字段 IF 匹配前必须检查实际选项**：用 `get-field` 查看字段的真实选项列表，不要假设选项文本唯一——历史录入可能存在前置空格、引号写法差异等脏数据，需用 `OR` 兼容所有变体写法。
